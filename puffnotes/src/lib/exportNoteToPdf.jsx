@@ -19,12 +19,14 @@ export async function exportNoteToPdf({
   handwriting,
   isExportingPdf,
   noteName,
+  onOutcome,
   setIsExportingPdf,
   showWritingLines = false,
 }) {
   const hasText = Boolean(contentToExport.trim());
   const handwritingPages = nonEmptyHandwritingPages(handwriting);
   if ((!hasText && !handwritingPages.length) || isExportingPdf) return;
+  onOutcome?.('attempted');
   setIsExportingPdf(true);
 
   const filename = (noteName.trim() || 'untitled') + '.pdf';
@@ -250,7 +252,9 @@ export async function exportNoteToPdf({
       );
     });
     pdf.save(filename);
+    onOutcome?.('exported');
   } catch (error) {
+    onOutcome?.('failed');
     console.error('Error generating PDF:', error);
     let message = 'Failed to export PDF.';
     if (error.message && error.message.includes('color function "oklch"')) {

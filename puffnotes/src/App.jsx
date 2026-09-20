@@ -5,10 +5,12 @@ import LandingPage from './components/LandingPage';
 import MarketingLanding from './components/MarketingLanding';
 import OnlineSetupModal from './components/OnlineSetupModal';
 import PageMetadata from './components/PageMetadata';
+import PrivacyPage from './components/PrivacyPage';
 import UnsupportedOfflineNotice from './components/UnsupportedOfflineNotice';
 import { supportsOfflineMode } from './lib/deviceSupport';
 import { findOrCreatePuffnotesFolder } from './lib/googleDrive';
 import { getStoredTheme } from './lib/themeManager';
+import { capture, capturePageview } from './lib/analytics';
 
 const OfflineApp = lazy(() => import('./components/OfflineApp'));
 const OnlineApp = lazy(() => import('./components/OnlineApp'));
@@ -43,6 +45,11 @@ function AppRoutes() {
   ]);
 
   useEffect(() => {
+    capturePageview(location.pathname);
+    if (location.pathname === '/app') capture('puffnotes_app_opened', { offline_supported: supportsOfflineMode() });
+  }, [location.pathname]);
+
+  useEffect(() => {
     if (location.pathname !== '/app/online') return undefined;
     let isActive = true;
     let unsubscribe;
@@ -62,9 +69,11 @@ function AppRoutes() {
     return () => { isActive = false; unsubscribe?.(); };
   }, [location.pathname, navigate]);
 
-  const startOffline = () => navigate('/app/offline');
+  const startOffline = () => { capture('puffnotes_mode_selected', { storage_mode: 'offline' }); navigate('/app/offline'); };
 
   const startOnline = async () => {
+    capture('puffnotes_mode_selected', { storage_mode: 'online' });
+    capture('puffnotes_online_setup_started');
     setIsOnlineLoading(true);
     setShowSetupModal(true);
     setSetupSteps([
@@ -87,6 +96,7 @@ function AppRoutes() {
       setSetupSteps((steps) => steps.map((step, index) => index === 1 ? { ...step, status: 'complete' } : step));
       const driveFolderId = await findOrCreatePuffnotesFolder(session.accessToken);
       setFolderId(driveFolderId);
+      capture('puffnotes_online_setup_completed');
       setSetupSteps((steps) => steps.map((step, index) => index === 2 ? { ...step, status: 'complete' } : step));
       window.setTimeout(() => {
         setShowSetupModal(false);
@@ -94,6 +104,7 @@ function AppRoutes() {
         navigate('/app/online');
       }, shouldReduceMotion ? 0 : 700);
     } catch (error) {
+      capture('puffnotes_online_setup_failed');
       console.error('Online setup failed:', error);
       alert(`Error during setup: ${error.message}`);
       await firebaseClient?.signOut();
@@ -124,7 +135,8 @@ function AppRoutes() {
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={location.pathname} initial={shouldReduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: 'easeOut' }}>
             <Routes location={location}>
-              <Route path="/" element={<MarketingLanding onOpenApp={() => navigate('/app')} />} />
+              <Route path="/" element={<MarketingLanding onOpenApp={() => { capture('puffnotes_marketing_cta_clicked', { surface: 'landing' }); navigate('/app'); }} />} />
+              <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/welcome" element={<Navigate to="/" replace />} />
               <Route path="/app" element={<LandingPage onStartOffline={startOffline} onStartOnline={startOnline} isOnlineLoading={isOnlineLoading} />} />
               <Route path="/app/offline" element={supportsOfflineMode() ? <OfflineApp onGoToLanding={() => navigate('/app')} /> : <UnsupportedOfflineNotice onBack={() => navigate('/app')} onUseOnline={startOnline} />} />

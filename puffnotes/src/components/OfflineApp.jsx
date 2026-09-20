@@ -7,6 +7,7 @@ import {
   Eye, Pen, Keyboard, Home, HelpCircle, Settings
 } from 'lucide-react';
 import { createNoteOperations } from '../lib/noteOperations';
+import { capture } from '../lib/analytics';
 import { runBeautifyWorkflow } from '../lib/beautifyWorkflow';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import MarkdownPreview from './MarkdownPreview';
@@ -195,6 +196,7 @@ export default function OfflineApp({ onGoToLanding }) {
     try {
       const savedAs = await saveNote(filename, note, isFirstSave);
       if (savedAs) {
+        capture('puffnotes_note_saved', { storage_mode: 'offline', note_state: isFirstSave ? 'new' : 'existing', trigger: 'manual' });
         await saveHandwriting(savedAs, handwriting);
         setNoteName(savedAs.replace(/\.md$/, ''));
         setActiveFileName(savedAs);
@@ -204,6 +206,7 @@ export default function OfflineApp({ onGoToLanding }) {
         setTimeout(() => setSaveIndicator(false), 1500);
       }
     } catch (err) {
+      capture('puffnotes_note_save_failed', { storage_mode: 'offline', trigger: 'manual' });
       console.error('Error saving note:', err);
       alert(`Failed to save note: ${filename}. Error: ${err.message}`);
     }
@@ -240,9 +243,10 @@ export default function OfflineApp({ onGoToLanding }) {
     apiKeyInputRef, setApiKeyError, setApiKeySaveFeedback, setIsBeautifying,
     setIsPreviewMode, setOriginalNote, setPreviewNote, setShowBeautifyControls,
     setShowSettingsModal,
+    onOutcome: (outcome, regeneration) => capture(`puffnotes_beautify_${outcome}`, { storage_mode: 'offline', is_regeneration: regeneration }),
   })), [note, originalNote, userApiKey]);
-  const acceptBeautified = () => { setNote(previewNote); setPreviewNote(""); setOriginalNote(""); setShowBeautifyControls(false); setIsPreviewMode(false); };
-  const rejectBeautified = () => { setPreviewNote(""); setShowBeautifyControls(false); setIsPreviewMode(false); };
+  const acceptBeautified = () => { capture('puffnotes_beautify_accepted', { storage_mode: 'offline' }); setNote(previewNote); setPreviewNote(""); setOriginalNote(""); setShowBeautifyControls(false); setIsPreviewMode(false); };
+  const rejectBeautified = () => { capture('puffnotes_beautify_rejected', { storage_mode: 'offline' }); setPreviewNote(""); setShowBeautifyControls(false); setIsPreviewMode(false); };
   const regenerateBeautified = () => { handleBeautify(true); };
   const handleSaveUserApiKey = (key) => { const trimmedKey = key ? key.trim() : ''; localStorage.setItem(USER_API_KEY_STORAGE_KEY, trimmedKey); setUserApiKey(trimmedKey); setApiKeyError(false); setApiKeySaveFeedback(trimmedKey ? 'API Key saved!' : 'API Key removed.'); setTimeout(() => setApiKeySaveFeedback(''), 2500); };
   const handleFolderButton = useCallback(async () => { if (operationsRef.current.deleting) return; if (!folderHandle) { try { await pickFolder(); } catch (err) { if (err.name !== 'AbortError') { console.error("Error picking folder:", err); alert("Could not get permission to access the folder."); } } } else { setShowFileModal((prev) => !prev); if (!showFileModal) { refreshFileList(); } } }, [folderHandle, pickFolder, refreshFileList, showFileModal]);
@@ -253,6 +257,7 @@ export default function OfflineApp({ onGoToLanding }) {
     return exportNoteToPdf({
       contentToExport: showBeautifyControls ? previewNote : note,
       currentTheme, handwriting, isExportingPdf, noteName, setIsExportingPdf,
+      onOutcome: (outcome) => capture(`puffnotes_pdf_${outcome}`, { storage_mode: 'offline' }),
       showWritingLines: writingLines,
     });
   }, [currentTheme, handwriting, isExportingPdf, note, noteName, previewNote, showBeautifyControls, writingLines]);

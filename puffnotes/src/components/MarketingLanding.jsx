@@ -293,6 +293,7 @@ export default function MarketingLanding({ onOpenApp }) {
         <div className="mx-auto flex max-w-7xl flex-col gap-5 font-mono text-sm sm:flex-row sm:items-center sm:justify-between">
           <p>© {new Date().getFullYear()} Puffnotes. Created by <a className="font-creator-signature underline" href="https://rajinkhan.com" target="_blank" rel="noopener noreferrer">Rajin Khan</a>.</p>
           <div className="flex flex-wrap gap-5">
+            <a className="underline-offset-4 hover:underline" href="/privacy">Privacy</a>
             <a className="inline-flex items-center gap-2 underline-offset-4 hover:underline" href="https://github.com/rajin-khan/PuffNotes" target="_blank" rel="noopener noreferrer"><Github size={16} aria-hidden="true" />GitHub</a>
             <a className="underline-offset-4 hover:underline" href="https://github.com/rajin-khan/PuffNotes/discussions/1" target="_blank" rel="noopener noreferrer">Request a theme</a>
           </div>

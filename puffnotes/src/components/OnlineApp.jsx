@@ -6,6 +6,7 @@ import {
   Keyboard, LogOut, AlertTriangle, Loader2, Home, HelpCircle, Settings
 } from 'lucide-react';
 import { createNoteOperations } from '../lib/noteOperations';
+import { capture } from '../lib/analytics';
 import { runBeautifyWorkflow } from '../lib/beautifyWorkflow';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import MarkdownPreview from './MarkdownPreview';
@@ -201,9 +202,11 @@ export default function OnlineApp({ user: _user, accessToken, folderId, onSignOu
         const savedDrawingId = await saveHandwritingContent(accessToken, noteId, handwriting, handwritingFileId);
         setHandwritingFileId(savedDrawingId);
       }
+      if (!activeNoteId) capture('puffnotes_note_saved', { storage_mode: 'online', note_state: 'new', trigger: 'autosave' });
       await refreshFileList();
       setSaveStatus('saved');
     } catch (err) {
+      capture('puffnotes_note_save_failed', { storage_mode: 'online', trigger: 'autosave' });
       console.error('Autosave failed:', err);
       setSaveStatus('unsaved');
       alert(`Failed to save note: ${err.message}`);
@@ -241,9 +244,10 @@ export default function OnlineApp({ user: _user, accessToken, folderId, onSignOu
     apiKeyInputRef, setApiKeyError, setApiKeySaveFeedback, setIsBeautifying,
     setIsPreviewMode, setOriginalNote, setPreviewNote, setShowBeautifyControls,
     setShowSettingsModal,
+    onOutcome: (outcome, regeneration) => capture(`puffnotes_beautify_${outcome}`, { storage_mode: 'online', is_regeneration: regeneration }),
   })), [note, originalNote, userApiKey]);
-  const acceptBeautified = () => { setNote(previewNote); setPreviewNote(""); setOriginalNote(""); setShowBeautifyControls(false); setIsPreviewMode(false); setSaveStatus('unsaved'); };
-  const rejectBeautified = () => { setPreviewNote(""); setShowBeautifyControls(false); setIsPreviewMode(false); };
+  const acceptBeautified = () => { capture('puffnotes_beautify_accepted', { storage_mode: 'online' }); setNote(previewNote); setPreviewNote(""); setOriginalNote(""); setShowBeautifyControls(false); setIsPreviewMode(false); setSaveStatus('unsaved'); };
+  const rejectBeautified = () => { capture('puffnotes_beautify_rejected', { storage_mode: 'online' }); setPreviewNote(""); setShowBeautifyControls(false); setIsPreviewMode(false); };
   const regenerateBeautified = () => { handleBeautify(true); };
   const handleSaveUserApiKey = (key) => { const trimmedKey = key ? key.trim() : ''; localStorage.setItem(USER_API_KEY_STORAGE_KEY, trimmedKey); setUserApiKey(trimmedKey); setApiKeyError(false); setApiKeySaveFeedback(trimmedKey ? 'API Key saved!' : 'API Key removed.'); setTimeout(() => setApiKeySaveFeedback(''), 2500); };
   const handleExportPdf = useCallback(async () => {
@@ -251,6 +255,7 @@ export default function OnlineApp({ user: _user, accessToken, folderId, onSignOu
     return exportNoteToPdf({
       contentToExport: showBeautifyControls ? previewNote : note,
       currentTheme, handwriting, isExportingPdf, noteName, setIsExportingPdf,
+      onOutcome: (outcome) => capture(`puffnotes_pdf_${outcome}`, { storage_mode: 'online' }),
       showWritingLines: writingLines,
     });
   }, [currentTheme, handwriting, isExportingPdf, note, noteName, previewNote, showBeautifyControls, writingLines]);

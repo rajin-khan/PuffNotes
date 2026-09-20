@@ -16,6 +16,7 @@ export async function runBeautifyWorkflow({
   setShowBeautifyControls,
   setShowSettingsModal,
   beautifyNote = beautifyNoteWithGroq,
+  onOutcome,
 }) {
   const noteToProcess = isRegeneration ? (originalNote || note) : note;
   if (!noteToProcess.trim()) return;
@@ -31,6 +32,7 @@ export async function runBeautifyWorkflow({
   }
 
   setIsBeautifying(true);
+  onOutcome?.('attempted', isRegeneration);
   if (!isRegeneration) {
     setOriginalNote(note);
   }
@@ -42,7 +44,9 @@ export async function runBeautifyWorkflow({
     setPreviewNote(result);
     setShowBeautifyControls(true);
     setIsPreviewMode(false);
+    onOutcome?.('completed', isRegeneration);
   } catch (error) {
+    onOutcome?.('failed', isRegeneration);
     console.error('Beautify request failed:', error);
     let userMessage = `AI Beautify failed: ${error.message || 'Unknown error'}`;
     const isAuthOrRateLimitError = error.status === 401 || error.status === 403 || error.status === 429;

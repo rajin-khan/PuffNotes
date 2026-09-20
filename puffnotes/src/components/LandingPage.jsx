@@ -172,6 +172,7 @@ export default function LandingPage({ onStartOffline, onStartOnline, isOnlineLoa
                 <p className="mt-1 font-mono text-xs text-white/30">
                   <a href="/" className="underline hover:text-white/50 transition-colors">About Puffnotes</a>
                 </p>
+                <p className="mt-1 font-mono text-xs text-white/30"><a href="/privacy" className="underline hover:text-white/50 transition-colors">Privacy</a></p>
               </motion.div>
             </motion.div>
           ) : (
