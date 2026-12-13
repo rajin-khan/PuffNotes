@@ -543,3 +543,11 @@ test('Firebase and PDF engines stay out of the initial application bundle', asyn
     assert.doesNotMatch(source, /from ['"]\.\.\/lib\/exportNoteToPdf['"]/);
   }
 });
+
+test('Google consent can hide the tab without closing Firebase Auth storage', async () => {
+  const client = await readSource('src/lib/firebase.js');
+  assert.match(client, /initializeAuth\(app,\s*\{/);
+  assert.match(client, /persistence:\s*\[browserLocalPersistence,\s*browserSessionPersistence\]/);
+  assert.match(client, /popupRedirectResolver:\s*browserPopupRedirectResolver/);
+  assert.doesNotMatch(client, /indexedDBLocalPersistence|\bgetAuth\(/);
+});

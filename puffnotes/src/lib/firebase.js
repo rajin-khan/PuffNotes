@@ -1,13 +1,29 @@
 // src/lib/firebase.js
 import { initializeApp } from "firebase/app";
-import { getAuth, getRedirectResult, signInWithRedirect, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut } from "firebase/auth";
+import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
+  getRedirectResult,
+  GoogleAuthProvider,
+  initializeAuth,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut as firebaseSignOut,
+} from "firebase/auth";
 
 // IMPORTANT: This safely parses the environment variable
 const firebaseConfig = JSON.parse(import.meta.env.VITE_FIREBASE_CONFIG);
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
+// Google consent can hide this tab while Auth saves the user. Firebase's
+// default IndexedDB backend closes on visibilitychange and rejects that write.
+const auth = initializeAuth(app, {
+  persistence: [browserLocalPersistence, browserSessionPersistence],
+  popupRedirectResolver: browserPopupRedirectResolver,
+});
 const provider = new GoogleAuthProvider();
 
 // Add required scopes for Google Drive API
