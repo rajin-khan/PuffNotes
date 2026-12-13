@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import LandingPage from './components/LandingPage';
@@ -8,7 +8,7 @@ import PageMetadata from './components/PageMetadata';
 import PrivacyPage from './components/PrivacyPage';
 import UnsupportedOfflineNotice from './components/UnsupportedOfflineNotice';
 import { supportsOfflineMode } from './lib/deviceSupport';
-import { findOrCreatePuffnotesFolder } from './lib/googleDrive';
+import { connectDrive, hasPendingSignIn } from './lib/onlineSetup';
 import { getStoredTheme } from './lib/themeManager';
 import { capture, capturePageview } from './lib/analytics';
 
@@ -33,16 +33,16 @@ function AppRoutes() {
   const navigate = useNavigate();
   const location = useLocation();
   const shouldReduceMotion = useReducedMotion();
-  const [user, setUser] = useState(null);
-  const [accessToken, setAccessToken] = useState(null);
-  const [folderId, setFolderId] = useState(null);
-  const [isOnlineLoading, setIsOnlineLoading] = useState(false);
-  const [showSetupModal, setShowSetupModal] = useState(false);
-  const [setupSteps, setSetupSteps] = useState([
-    { label: 'Authenticating...', status: 'loading' },
-    { label: 'Accessing Google Drive...', status: 'loading' },
-    { label: 'Finding puffnotes folder...', status: 'loading' },
-  ]);
+  const [session, setSession] = useState(null);
+  const [setupError, setSetupError] = useState('');
+  const [stage, setStage] = useState(() =>
+    ['/app', '/app/offline'].includes(location.pathname) && hasPendingSignIn() ? 'returning' : null
+  );
+  const busy = useRef(false);
+  const setupSteps = [
+    { label: 'Authenticating...', status: stage === 'drive' ? 'complete' : 'loading' },
+    { label: 'Finding or creating your Google Drive folder...', status: 'loading' },
+  ];
 
   useEffect(() => {
     capturePageview(location.pathname);
@@ -50,70 +50,54 @@ function AppRoutes() {
   }, [location.pathname]);
 
   useEffect(() => {
-    if (location.pathname !== '/app/online') return undefined;
+    if (location.pathname !== '/app/online' || !session) return undefined;
     let isActive = true;
     let unsubscribe;
     import('./lib/firebase').then(({ subscribeToAuthChanges }) => {
       if (!isActive) return;
       unsubscribe = subscribeToAuthChanges((currentUser) => {
-        if (currentUser) {
-          setUser(currentUser);
-          return;
-        }
-        setUser(null);
-        setAccessToken(null);
-        setFolderId(null);
+        if (!isActive || currentUser?.uid === session.user.uid) return;
+        setSession(null);
         navigate('/app', { replace: true });
       });
     }).catch((error) => console.error('Firebase initialization failed:', error));
     return () => { isActive = false; unsubscribe?.(); };
-  }, [location.pathname, navigate]);
+  }, [location.pathname, navigate, session]);
 
   const startOffline = () => { capture('puffnotes_mode_selected', { storage_mode: 'offline' }); navigate('/app/offline'); };
 
-  const startOnline = async () => {
-    capture('puffnotes_mode_selected', { storage_mode: 'online' });
-    capture('puffnotes_online_setup_started');
-    setIsOnlineLoading(true);
-    setShowSetupModal(true);
-    setSetupSteps([
-      { label: 'Authenticating...', status: 'loading' },
-      { label: 'Accessing Google Drive...', status: 'loading' },
-      { label: 'Finding puffnotes folder...', status: 'loading' },
-    ]);
-    let firebaseClient;
+  const setupOnline = useCallback(async (resume) => {
+    if (busy.current) return;
+    busy.current = true;
+    setSession(null);
+    setSetupError('');
+    setStage('auth');
     try {
-      firebaseClient = await import('./lib/firebase');
-      const session = await firebaseClient.signInWithGoogle();
-      if (!session.user || !session.accessToken) {
-        setShowSetupModal(false);
-        setIsOnlineLoading(false);
-        return;
-      }
-      setSetupSteps((steps) => steps.map((step, index) => index === 0 ? { ...step, status: 'complete' } : step));
-      setUser(session.user);
-      setAccessToken(session.accessToken);
-      setSetupSteps((steps) => steps.map((step, index) => index === 1 ? { ...step, status: 'complete' } : step));
-      const driveFolderId = await findOrCreatePuffnotesFolder(session.accessToken);
-      setFolderId(driveFolderId);
+      const client = await import('./lib/firebase');
+      const connected = await connectDrive(client, resume, () => setStage('drive'));
+      setSession(connected);
       capture('puffnotes_online_setup_completed');
-      setSetupSteps((steps) => steps.map((step, index) => index === 2 ? { ...step, status: 'complete' } : step));
-      window.setTimeout(() => {
-        setShowSetupModal(false);
-        setIsOnlineLoading(false);
-        navigate('/app/online');
-      }, shouldReduceMotion ? 0 : 700);
+      navigate('/app/online', { replace: resume });
     } catch (error) {
       capture('puffnotes_online_setup_failed');
-      console.error('Online setup failed:', error);
-      alert(`Error during setup: ${error.message}`);
-      await firebaseClient?.signOut();
-      setUser(null);
-      setAccessToken(null);
-      setFolderId(null);
-      setShowSetupModal(false);
-      setIsOnlineLoading(false);
+      console.error('Online setup failed:', error.code || error.message);
+      setSetupError(error.code === 'auth/popup-closed-by-user'
+        ? 'Google sign-in closed before Puffnotes received access. Please try again.'
+        : error.code ? 'Google sign-in failed. Please try again.' : error.message);
+    } finally {
+      busy.current = false;
+      setStage(null);
     }
+  }, [navigate]);
+
+  useEffect(() => {
+    if (stage === 'returning') setupOnline(true);
+  }, [stage, setupOnline]);
+
+  const startOnline = () => {
+    capture('puffnotes_mode_selected', { storage_mode: 'online' });
+    capture('puffnotes_online_setup_started');
+    setupOnline(false);
   };
 
   const signOut = async () => {
@@ -123,6 +107,7 @@ function AppRoutes() {
     } catch (error) {
       console.error('Sign out error', error);
     } finally {
+      setSession(null);
       navigate('/app', { replace: true });
     }
   };
@@ -130,7 +115,17 @@ function AppRoutes() {
   return (
     <>
       <PageMetadata />
-      <AnimatePresence>{showSetupModal && <OnlineSetupModal steps={setupSteps} theme={getStoredTheme()} />}</AnimatePresence>
+      <AnimatePresence>
+        {(stage || setupError) && (
+          <OnlineSetupModal
+            steps={setupSteps}
+            error={setupError}
+            onRetry={startOnline}
+            onCancel={() => setSetupError('')}
+            theme={getStoredTheme()}
+          />
+        )}
+      </AnimatePresence>
       <Suspense fallback={<LoadingScreen />}>
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={location.pathname} initial={shouldReduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: 'easeOut' }}>
@@ -138,10 +133,10 @@ function AppRoutes() {
               <Route path="/" element={<MarketingLanding onOpenApp={() => { capture('puffnotes_marketing_cta_clicked', { surface: 'landing' }); navigate('/app'); }} />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/welcome" element={<Navigate to="/" replace />} />
-              <Route path="/app" element={<LandingPage onStartOffline={startOffline} onStartOnline={startOnline} isOnlineLoading={isOnlineLoading} />} />
+              <Route path="/app" element={<LandingPage onStartOffline={startOffline} onStartOnline={startOnline} isOnlineLoading={Boolean(stage)} />} />
               <Route path="/app/offline" element={supportsOfflineMode() ? <OfflineApp onGoToLanding={() => navigate('/app')} /> : <UnsupportedOfflineNotice onBack={() => navigate('/app')} onUseOnline={startOnline} />} />
               <Route path="/app/offline/unsupported" element={<Navigate to="/app/offline" replace />} />
-              <Route path="/app/online" element={user && accessToken && folderId ? <OnlineApp user={user} accessToken={accessToken} folderId={folderId} onSignOut={signOut} onGoToLanding={() => navigate('/app')} /> : <Navigate to="/app" replace />} />
+              <Route path="/app/online" element={session ? <OnlineApp {...session} onSignOut={signOut} onGoToLanding={() => navigate('/app')} /> : <Navigate to="/app" replace />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </motion.div>

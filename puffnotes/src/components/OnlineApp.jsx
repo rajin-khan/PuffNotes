@@ -69,10 +69,11 @@ const onlineOnboardingSteps = [
   },
 ];
 
-export default function OnlineApp({ user: _user, accessToken, folderId, onSignOut, onGoToLanding }) {
+export default function OnlineApp({ user, accessToken, folderId, onSignOut, onGoToLanding }) {
   const shouldReduceMotion = useReducedMotion();
+  const onboardingKey = `puffnotes_onboarding_online_complete:${user.uid}`;
   const shouldShowOnboardingOnEntry = useRef(
-    !localStorage.getItem('puffnotes_onboarding_online_complete')
+    !localStorage.getItem(onboardingKey)
   ).current;
   const [showOnboarding, setShowOnboarding] = useState(false);
   
@@ -125,7 +126,7 @@ export default function OnlineApp({ user: _user, accessToken, folderId, onSignOu
   }, [shouldReduceMotion, shouldShowOnboardingOnEntry]);
   
   const handleFinishOnboarding = () => {
-    localStorage.setItem('puffnotes_onboarding_online_complete', 'true');
+    localStorage.setItem(onboardingKey, 'true');
     setShowOnboarding(false);
   };
   

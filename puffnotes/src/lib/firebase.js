@@ -1,6 +1,6 @@
 // src/lib/firebase.js
 import { initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut } from "firebase/auth";
+import { getAuth, getRedirectResult, signInWithRedirect, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut } from "firebase/auth";
 
 // IMPORTANT: This safely parses the environment variable
 const firebaseConfig = JSON.parse(import.meta.env.VITE_FIREBASE_CONFIG);
@@ -15,23 +15,26 @@ provider.addScope('https://www.googleapis.com/auth/drive.file');
 provider.addScope('https://www.googleapis.com/auth/drive.appdata');
 
 
-export const signInWithGoogle = async () => {
+function googleSession(result) {
+  if (!result) return null;
+  return {
+    user: result.user,
+    accessToken: GoogleAuthProvider.credentialFromResult(result)?.accessToken,
+  };
+}
+
+export async function signInWithGoogle() {
   try {
-    const result = await signInWithPopup(auth, provider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    const user = result.user;
-
-    // The credential contains the all-important OAuth access token
-    // which we will need for Google Drive API calls.
-    const accessToken = credential.accessToken;
-
-    return { user, accessToken };
+    return googleSession(await signInWithPopup(auth, provider));
   } catch (error) {
-    console.error("Google Sign-In Error", error);
-    // Handle specific errors if needed, e.g., popup closed by user
-    return { user: null, accessToken: null };
+    if (error.code !== 'auth/popup-blocked') throw error;
+    return signInWithRedirect(auth, provider);
   }
-};
+}
+
+export async function resumeGoogleSignIn() {
+  return googleSession(await getRedirectResult(auth));
+}
 
 export const signOut = () => {
   return firebaseSignOut(auth);
