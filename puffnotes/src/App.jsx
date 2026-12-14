@@ -8,7 +8,7 @@ import PageMetadata from './components/PageMetadata';
 import PrivacyPage from './components/PrivacyPage';
 import UnsupportedOfflineNotice from './components/UnsupportedOfflineNotice';
 import { supportsOfflineMode } from './lib/deviceSupport';
-import { connectDrive, hasPendingSignIn } from './lib/onlineSetup';
+import { connectDrive } from './lib/onlineSetup';
 import { getStoredTheme } from './lib/themeManager';
 import { capture, capturePageview } from './lib/analytics';
 
@@ -36,7 +36,7 @@ function AppRoutes() {
   const [session, setSession] = useState(null);
   const [setupError, setSetupError] = useState('');
   const [stage, setStage] = useState(() =>
-    ['/app', '/app/offline'].includes(location.pathname) && hasPendingSignIn() ? 'returning' : null
+    location.pathname === '/auth/callback' ? 'returning' : null
   );
   const busy = useRef(false);
   const setupSteps = [
@@ -53,14 +53,19 @@ function AppRoutes() {
     if (location.pathname !== '/app/online' || !session) return undefined;
     let isActive = true;
     let unsubscribe;
-    import('./lib/firebase').then(({ subscribeToAuthChanges }) => {
+    import('./lib/supabase').then(({ subscribeToAuthChanges }) => {
       if (!isActive) return;
       unsubscribe = subscribeToAuthChanges((currentUser) => {
-        if (!isActive || currentUser?.uid === session.user.uid) return;
+        if (!isActive || currentUser === session.user.id) return;
         setSession(null);
         navigate('/app', { replace: true });
       });
-    }).catch((error) => console.error('Firebase initialization failed:', error));
+    }).catch(() => {
+      if (!isActive) return;
+      setSession(null);
+      setSetupError('Session check failed. Please sign in again.');
+      navigate('/app', { replace: true });
+    });
     return () => { isActive = false; unsubscribe?.(); };
   }, [location.pathname, navigate, session]);
 
@@ -73,22 +78,27 @@ function AppRoutes() {
     setSetupError('');
     setStage('auth');
     try {
-      const client = await import('./lib/firebase');
-      const connected = await connectDrive(client, resume, () => setStage('drive'));
+      const client = await import('./lib/supabase');
+      if (!resume) {
+        await client.startGoogleSignIn();
+        return;
+      }
+      const params = new URLSearchParams(location.search);
+      const code = params.get('code');
+      if (!code || params.has('error')) throw new Error();
+      const connected = await connectDrive(client, code, () => setStage('drive'));
       setSession(connected);
       capture('puffnotes_online_setup_completed');
       navigate('/app/online', { replace: resume });
-    } catch (error) {
+    } catch {
       capture('puffnotes_online_setup_failed');
-      console.error('Online setup failed:', error.code || error.message);
-      setSetupError(error.code === 'auth/popup-closed-by-user'
-        ? 'Google sign-in closed before Puffnotes received access. Please try again.'
-        : error.code ? 'Google sign-in failed. Please try again.' : error.message);
+      setSetupError('Check your Google account and Drive access, then try again.');
+      if (resume) navigate('/app', { replace: true });
     } finally {
       busy.current = false;
       setStage(null);
     }
-  }, [navigate]);
+  }, [navigate, location.search]);
 
   useEffect(() => {
     if (stage === 'returning') setupOnline(true);
@@ -102,8 +112,8 @@ function AppRoutes() {
 
   const signOut = async () => {
     try {
-      const { signOut: firebaseSignOut } = await import('./lib/firebase');
-      await firebaseSignOut();
+      const { signOut: supabaseSignOut } = await import('./lib/supabase');
+      await supabaseSignOut();
     } catch (error) {
       console.error('Sign out error', error);
     } finally {
@@ -136,6 +146,7 @@ function AppRoutes() {
               <Route path="/app" element={<LandingPage onStartOffline={startOffline} onStartOnline={startOnline} isOnlineLoading={Boolean(stage)} />} />
               <Route path="/app/offline" element={supportsOfflineMode() ? <OfflineApp onGoToLanding={() => navigate('/app')} /> : <UnsupportedOfflineNotice onBack={() => navigate('/app')} onUseOnline={startOnline} />} />
               <Route path="/app/offline/unsupported" element={<Navigate to="/app/offline" replace />} />
+              <Route path="/auth/callback" element={<LoadingScreen />} />
               <Route path="/app/online" element={session ? <OnlineApp {...session} onSignOut={signOut} onGoToLanding={() => navigate('/app')} /> : <Navigate to="/app" replace />} />
               <Route path="*" element={<NotFound />} />
             </Routes>

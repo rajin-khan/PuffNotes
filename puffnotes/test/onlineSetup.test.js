@@ -1,62 +1,58 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { connectDrive, hasPendingSignIn } from '../src/lib/onlineSetup.js';
+import { connectDrive } from '../src/lib/onlineSetup.js';
 
-const session = { user: { uid: 'new-account' }, accessToken: 'test-token' };
-
-function mockStorage(t) {
-  const original = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
-  const data = new Map();
-  Object.defineProperty(globalThis, 'sessionStorage', {
-    configurable: true,
-    value: {
-      getItem: key => data.get(key),
-      setItem: (key, value) => data.set(key, value),
-      removeItem: key => data.delete(key),
+const user = { id: 'new-account' };
+const session = { user, provider_token: 'test-token' };
+function client(value = session) {
+  return {
+    async completeGoogleSignIn(code) {
+      assert.equal(code, 'return-code');
+      return { data: { session: value } };
     },
-  });
-  t.after(() => {
-    if (original) Object.defineProperty(globalThis, 'sessionStorage', original);
-    else delete globalThis.sessionStorage;
-  });
-  return data;
+    subscribeToAuthChanges: () => () => {},
+    getSignedInUserId: async () => user.id,
+  };
 }
 
 test('a Google return creates the first Drive folder before opening the editor', async t => {
-  const storage = mockStorage(t);
   const calls = [];
-  const client = {
-    resumeGoogleSignIn: async () => {
-      assert.equal(hasPendingSignIn(), true);
-      return session;
-    },
-  };
   t.mock.method(globalThis, 'fetch', async (_, options) => {
     assert.equal(options.headers.Authorization, 'Bearer test-token');
-    assert.deepEqual([...storage.values()], ['true']);
     calls.push(options.method || 'GET');
     return Response.json(options.method === 'POST' ? { id: 'new-folder' } : { files: [] });
   });
-  const result = await connectDrive(client, true, () => calls.push('authenticated'));
+  const result = await connectDrive(client(), 'return-code', () => calls.push('authenticated'));
   assert.deepEqual(calls, ['authenticated', 'GET', 'POST']);
-  assert.deepEqual(result, { ...session, folderId: 'new-folder' });
-  assert.equal(hasPendingSignIn(), false);
+  assert.deepEqual(result, { user, accessToken: 'test-token', folderId: 'new-folder' });
 });
 
-test('popup sign-in reuses an existing folder', async t => {
-  mockStorage(t);
+test('returning sign-in reuses an existing folder', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ files: [{ id: 'existing' }] }));
-  const result = await connectDrive({ signInWithGoogle: async () => session }, false, () => {});
+  const result = await connectDrive(client(), 'return-code', () => {});
   assert.equal(result.folderId, 'existing');
   assert.equal(fetch.mock.callCount(), 1);
 });
 
-test('missing Google credentials stop setup and clear the pending request', async t => {
-  mockStorage(t);
-  const fetch = t.mock.method(globalThis, 'fetch', () => assert.fail('unexpected Drive request'));
-  for (const result of [null, { user: session.user }]) {
-    await assert.rejects(connectDrive({ resumeGoogleSignIn: async () => result }, true, assert.fail), /Drive access/);
-    assert.equal(hasPendingSignIn(), false);
+test('missing Google credentials stop setup before Drive', async t => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('unexpected Drive request'));
+  for (const result of [null, { user, access_token: 'app-only' }]) {
+    await assert.rejects(connectDrive(client(result), 'return-code', assert.fail), /Drive access/);
   }
-  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('a changed account cannot open the editor', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ files: [{ id: 'existing' }] }));
+  const changed = { ...client(), getSignedInUserId: async () => 'other' };
+  await assert.rejects(connectDrive(changed, 'return-code', () => {}), /Account changed/);
+});
+
+test('an imported account can cancel before creating an empty folder', async t => {
+  const imported = client({ ...session, user: { ...user, app_metadata: { firebase_uid: 'legacy' } } });
+  const old = globalThis.window;
+  globalThis.window = { confirm: () => false };
+  t.after(() => { if (old === undefined) delete globalThis.window; else globalThis.window = old; });
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ files: [] }));
+  await assert.rejects(connectDrive(imported, 'return-code', () => {}), /No Drive folder/);
+  assert.equal(fetch.mock.callCount(), 1);
 });

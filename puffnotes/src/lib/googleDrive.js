@@ -22,9 +22,10 @@ export async function trashNote(accessToken, fileId) {
  * @param {string} accessToken The user's OAuth2 access token.
  * @returns {Promise<string>} The ID of the "puffnotes" folder.
  */
-export async function findOrCreatePuffnotesFolder(accessToken) {
+export async function findOrCreatePuffnotesFolder(accessToken, { confirmCreate, signal } = {}) {
   // 1. Search for the folder
   const searchResponse = await fetch(`https://www.googleapis.com/drive/v3/files?q=name='${FOLDER_NAME}' and mimeType='${FOLDER_MIME_TYPE}' and trashed=false`, {
+    signal,
     headers: { 'Authorization': `Bearer ${accessToken}` }
   });
 
@@ -35,9 +36,12 @@ export async function findOrCreatePuffnotesFolder(accessToken) {
     return searchData.files[0].id; // Folder exists
   }
 
+  if (confirmCreate && !confirmCreate()) return null;
+
   // 2. Create the folder if it doesn't exist
   const createResponse = await fetch('https://www.googleapis.com/drive/v3/files', {
     method: 'POST',
+    signal,
     headers: {
       'Authorization': `Bearer ${accessToken}`,
       'Content-Type': 'application/json'
