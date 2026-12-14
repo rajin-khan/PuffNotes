@@ -525,18 +525,17 @@ test('public pages expose crawl, canonical, social, and app metadata', async () 
   assert.equal(manifest.icons.length, 2);
 });
 
-test('Firebase and PDF engines stay out of the initial application bundle', async () => {
-  const [app, offline, online, firebaseClient] = await Promise.all([
+test('Supabase and PDF engines stay out of the initial application bundle', async () => {
+  const [app, offline, online, supabaseClient] = await Promise.all([
     readSource('src/App.jsx'),
     readSource('src/components/OfflineApp.jsx'),
     readSource('src/components/OnlineApp.jsx'),
-    readSource('src/lib/firebase.js'),
+    readSource('src/lib/supabase.js'),
   ]);
 
-  assert.ok(app.includes("import('./lib/firebase')"));
-  assert.doesNotMatch(app, /from ['"]firebase\//);
-  assert.doesNotMatch(app, /from ['"]\.\/lib\/firebase['"]/);
-  assert.doesNotMatch(firebaseClient, /firebase\/firestore|getFirestore/);
+  assert.ok(app.includes("import('./lib/supabase')"));
+  assert.doesNotMatch(app, /from ['"](?:@supabase\/|\.\/lib\/supabase)/);
+  assert.ok(supabaseClient.includes("from '@supabase/supabase-js'"));
 
   for (const source of [offline, online]) {
     assert.ok(source.includes("await import('../lib/exportNoteToPdf')"));
@@ -544,10 +543,10 @@ test('Firebase and PDF engines stay out of the initial application bundle', asyn
   }
 });
 
-test('Google consent can hide the tab without closing Firebase Auth storage', async () => {
-  const client = await readSource('src/lib/firebase.js');
-  assert.match(client, /initializeAuth\(app,\s*\{/);
-  assert.match(client, /persistence:\s*\[browserLocalPersistence,\s*browserSessionPersistence\]/);
-  assert.match(client, /popupRedirectResolver:\s*browserPopupRedirectResolver/);
-  assert.doesNotMatch(client, /indexedDBLocalPersistence|\bgetAuth\(/);
+test('Google consent uses tab storage and keeps Drive credentials out of persisted sessions', async () => {
+  const client = await readSource('src/lib/supabase.js');
+  assert.match(client, /flowType: 'pkce', detectSessionInUrl: false, storage/);
+  assert.match(client, /window\.sessionStorage\.getItem\(key\)/);
+  assert.match(client, /delete stored\.provider_token;[\s\S]*delete stored\.provider_refresh_token;[\s\S]*window\.sessionStorage\.setItem/);
+  assert.doesNotMatch(client, /indexedDB|localStorage/);
 });

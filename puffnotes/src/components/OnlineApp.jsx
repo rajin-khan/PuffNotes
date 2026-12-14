@@ -71,7 +71,7 @@ const onlineOnboardingSteps = [
 
 export default function OnlineApp({ user, accessToken, folderId, onSignOut, onGoToLanding }) {
   const shouldReduceMotion = useReducedMotion();
-  const onboardingKey = `puffnotes_onboarding_online_complete:${user.uid}`;
+  const onboardingKey = `puffnotes_onboarding_online_complete:${user.app_metadata?.firebase_uid || user.id}`;
   const shouldShowOnboardingOnEntry = useRef(
     !localStorage.getItem(onboardingKey)
   ).current;
