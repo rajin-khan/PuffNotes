@@ -1,28 +1,36 @@
 import { findOrCreatePuffnotesFolder } from './googleDrive.js';
 
-export async function connectDrive(client, code, onAuthenticated) {
-  const { data, error } = await client.completeGoogleSignIn(code);
-  const user = data?.session?.user;
-  const accessToken = data?.session?.provider_token;
-  if (error || !user?.id || !accessToken) throw new Error('Missing Drive access.');
-  const controller = new AbortController();
-  const unsubscribe = client.subscribeToAuthChanges(id => {
-    if (id !== user.id) controller.abort();
-  });
+const pendingKey = 'puffnotes_google_pending';
+
+export function hasPendingSignIn() {
   try {
-    onAuthenticated();
-    const folderId = await findOrCreatePuffnotesFolder(accessToken, {
-      signal: controller.signal,
-      confirmCreate: user.app_metadata?.firebase_uid
-        ? () => window.confirm('Existing folder missing. Cancel if you have old notes. Create a folder only for an empty account.')
-        : undefined,
-    });
-    if (!folderId) throw new Error('No Drive folder.');
-    if (await client.getSignedInUserId() !== user.id || controller.signal.aborted) {
-      throw new Error('Account changed.');
+    return sessionStorage.getItem(pendingKey) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export async function connectDrive(client, resume, onAuthenticated) {
+  // Only remember the outstanding request. Drive credentials stay in memory.
+  try {
+    sessionStorage.setItem(pendingKey, 'true');
+  } catch {
+    // Popup sign-in can still work without storage.
+  }
+  try {
+    const session = await (resume ? client.resumeGoogleSignIn() : client.signInWithGoogle());
+    if (!session?.user || !session.accessToken) {
+      throw new Error('Google did not return Drive access. Sign in again and allow access to your files.');
     }
-    return { user, accessToken, folderId };
+    onAuthenticated();
+    const folderId = await findOrCreatePuffnotesFolder(session.accessToken);
+    if (!folderId) throw new Error('Google Drive did not return a folder. Please try again.');
+    return { ...session, folderId };
   } finally {
-    unsubscribe();
+    try {
+      sessionStorage.removeItem(pendingKey);
+    } catch {
+      // Storage is disabled.
+    }
   }
 }

@@ -14,7 +14,7 @@
     "verify:lockfile-age": "node scripts/verify-lockfile-age.mjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.120.0",
+    "firebase": "^12.17.1",
     "framer-motion": "^12.9.4",
     "highlight.js": "^11.11.1",
     "html2canvas": "^1.4.1",
